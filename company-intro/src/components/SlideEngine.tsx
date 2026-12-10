@@ -10,6 +10,10 @@ const DESIGN_HEIGHT = 900;
 interface SlideEngineProps {
 	children: ReactNode[];
 	notes?: string[];
+    page?: number;
+    onPageChange?: (index: number) => void;
+    audience?: boolean;
+    onOpenPresenter?: () => void;
 }
 
 function useSlideScale() {
@@ -40,23 +44,24 @@ function readPageFromUrl(total: number): number {
 	return Math.min(Math.max(0, Math.floor(raw) - 1), total - 1);
 }
 
-export default function SlideEngine({ children, notes = [] }: SlideEngineProps) {
+export default function SlideEngine({ children, notes = [], page, onPageChange, audience = false, onOpenPresenter }: SlideEngineProps) {
 	const total = children.length;
  const reducedMotion = useReducedMotion();
  const [showNotes, setShowNotes] = useState(false);
  const [printPreview, setPrintPreview] = useState(false);
-	const [current, setCurrent] = useState(() => readPageFromUrl(total));
+	const [internalCurrent, setInternalCurrent] = useState(() => readPageFromUrl(total));
+ const current = page ?? internalCurrent;
 	const isAnimating = useRef(false);
 	const touchStart = useRef({ x: 0, y: 0 });
 	const wheelTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 	const scale = useSlideScale();
  useEffect(() => {
-  const before = () => flushSync(() => setPrintPreview(true));
+  const before = () => { if (!audience) flushSync(() => setPrintPreview(true)); };
   const after = () => setPrintPreview(false);
   window.addEventListener('beforeprint', before);
   window.addEventListener('afterprint', after);
   return () => { window.removeEventListener('beforeprint', before); window.removeEventListener('afterprint', after); };
- }, []);
+ }, [audience]);
  useEffect(() => {
   document.documentElement.classList.toggle('deck-print-active', printPreview);
   return () => { document.documentElement.classList.remove('deck-print-active'); };
@@ -65,9 +70,10 @@ export default function SlideEngine({ children, notes = [] }: SlideEngineProps) 
 	const go = useCallback((index: number) => {
 		if (isAnimating.current || index < 0 || index >= total || index === current) return;
 		isAnimating.current = true;
-		setCurrent(index);
+		if (page === undefined) setInternalCurrent(index);
+        onPageChange?.(index);
 		setTimeout(() => { isAnimating.current = false; }, 500);
-	}, [current, total]);
+	}, [current, total, page, onPageChange]);
 
 	const next = useCallback(() => go(current + 1), [go, current]);
 	const prev = useCallback(() => go(current - 1), [go, current]);
@@ -79,15 +85,17 @@ export default function SlideEngine({ children, notes = [] }: SlideEngineProps) 
 	}, [current]);
 
 	useEffect(() => {
-		const onPop = () => setCurrent(readPageFromUrl(total));
+		const onPop = () => { const index = readPageFromUrl(total); if (page === undefined) setInternalCurrent(index); onPageChange?.(index); };
 		window.addEventListener('popstate', onPop);
 		return () => window.removeEventListener('popstate', onPop);
-	}, [total]);
+	}, [total, page, onPageChange]);
 
 	useEffect(() => {
 		const handler = (e: KeyboardEvent) => {
 			if (e.metaKey || e.ctrlKey || e.altKey || (e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)))) return;
-			if (e.key.toLowerCase() === 'n') { e.preventDefault(); setShowNotes(v => !v); return; }
+			if (e.key.toLowerCase() === 's' && onOpenPresenter) { e.preventDefault(); onOpenPresenter(); return; }
+            if (audience && ['n','p','v'].includes(e.key.toLowerCase())) { e.preventDefault(); return; }
+            if (e.key.toLowerCase() === 'n') { e.preventDefault(); setShowNotes(v => !v); return; }
 			if (e.key.toLowerCase() === 'p') { e.preventDefault(); setPrintPreview(v => !v); return; }
 			if (e.key === 'ArrowRight' || e.key === 'ArrowDown' || e.key === ' ') { e.preventDefault(); next(); }
 			else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') { e.preventDefault(); prev(); }
@@ -98,7 +106,7 @@ export default function SlideEngine({ children, notes = [] }: SlideEngineProps) 
 		};
 		window.addEventListener('keydown', handler);
 		return () => window.removeEventListener('keydown', handler);
-	}, [next, prev]);
+	}, [next, prev, audience, onOpenPresenter]);
 
 	useEffect(() => {
 		const onStart = (e: TouchEvent) => { touchStart.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; };
@@ -127,12 +135,14 @@ export default function SlideEngine({ children, notes = [] }: SlideEngineProps) 
 
 	return (
   <>
-  <div className="deck-toolbar"><button onClick={() => setShowNotes(v => !v)} aria-pressed={showNotes}>讲师备注 · N</button><button onClick={() => setPrintPreview(true)}>打印讲义 · P</button></div>
-  {showNotes && !printPreview && <aside className="deck-notes" aria-label="当前页讲师备注">{notes[current] || '本页暂无讲师备注'}</aside>}
-  {printPreview && <div className="deck-print-preview"><div className="deck-print-return"><button onClick={() => setPrintPreview(false)}>返回课件</button><button onClick={() => window.print()}>打印 / 保存 PDF</button></div><div className="deck-print">{children.map((slide, i) => <section className="deck-print-page" key={i} data-print-page={i + 1}>{slide}</section>)}</div></div>}
-		<div className="deck-runtime" data-deck-total={total} style={{ display: printPreview ? 'none' : undefined, width: '100vw', height: '100vh', position: 'relative', overflow: 'hidden' }}>
+  {!audience && <div className="deck-toolbar">{onOpenPresenter && <button onClick={onOpenPresenter}>演讲者视图 · S</button>}<button onClick={() => setShowNotes(v => !v)} aria-pressed={showNotes}>讲师备注 · N</button><button onClick={() => setPrintPreview(true)}>打印讲义 · P</button></div>}
+  {!audience && showNotes && !printPreview && <aside className="deck-notes" aria-label="当前页讲师备注">{notes[current] || '本页暂无讲师备注'}</aside>}
+  {!audience && printPreview && <div className="deck-print-preview"><div className="deck-print-return"><button onClick={() => setPrintPreview(false)}>返回课件</button><button onClick={() => window.print()}>打印 / 保存 PDF</button></div><div className="deck-print">{children.map((slide, i) => <section className="deck-print-page" key={i} data-print-page={i + 1}>{slide}</section>)}</div></div>}
+		<div className="deck-runtime" data-deck-total={total} style={{ display: !audience && printPreview ? 'none' : undefined, width: '100vw', height: '100vh', position: 'relative', overflow: 'hidden' }}>
 			{/* 演讲者摄像头圆圈（按 V 开关 · 录播露脸用） */}
-			<CameraBubble />
+			{!audience && <CameraBubble />}
+
+            {!audience && <>
 			<div style={{ position: 'fixed', top: 0, left: 0, width: '100%', height: 4, background: 'rgba(255,255,255,0.1)', zIndex: 1000 }}>
 				<motion.div animate={{ width: `${((current + 1) / total) * 100}%` }} transition={{ duration: 0.3 }} style={{ height: '100%', background: colors.indigo }} />
 			</div>
@@ -154,6 +164,7 @@ export default function SlideEngine({ children, notes = [] }: SlideEngineProps) 
 			</div>
 			<NavArrow direction="prev" onClick={prev} disabled={current === 0} />
 			<NavArrow direction="next" onClick={next} disabled={current === total - 1} />
+            </>}
 			<div style={{ width: '100%', height: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', background: '#000' }}>
 				<div data-slide-canvas style={{
 					width: DESIGN_WIDTH,

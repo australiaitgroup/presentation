@@ -1,4 +1,5 @@
-import SlideEngine from './components/SlideEngine';
+import PresentationShell from './components/PresentationShell';
+import { notes, titles } from './data/notes';
 import S01 from './components/slides/S01_Cover';
 import S02 from './components/slides/S02_WhoWeAre';
 import S03 from './components/slides/S03_Consulate';
@@ -25,7 +26,7 @@ import S23 from './components/slides/S23_Contact';
 
 export default function App() {
 	return (
-		<SlideEngine>
+		<PresentationShell title="匠人学院公司介绍" logoSrc={`${import.meta.env.BASE_URL}logo-zh-full.svg`} notes={notes} titles={titles} syncNamespace="jr-company-intro">
 			<S01 />
 			<S02 />
 			<S03 />
@@ -49,6 +50,6 @@ export default function App() {
 			<S21 />
 			<S22 />
 			<S23 />
-		</SlideEngine>
+		</PresentationShell>
 	);
 }
